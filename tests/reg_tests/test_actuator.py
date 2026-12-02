@@ -3,6 +3,8 @@ import unittest
 import numpy as np
 import os
 import copy
+import shutil
+import tempfile
 
 # need to import mpi4py for dot product tests
 from mpi4py import MPI
@@ -16,7 +18,7 @@ from adflow import ADFLOW_C
 # import the testing utilities
 import reg_test_utils as utils
 from reg_default_options import adflowDefOpts
-from reg_aeroproblems import ap_actuator_pipe
+from reg_aeroproblems import ap_actuator_pipe, ap_actuator_overset
 import reg_test_classes
 
 baseDir = os.path.dirname(os.path.abspath(__file__))
@@ -926,6 +928,371 @@ class ActuatorCmplxTests(reg_test_classes.CmplxRegTest):
         # heat
         ref_val = self.handler.db["flowpower sens"]["heat"]
         np.testing.assert_allclose(funcsSensCS["heat"], ref_val, atol=1e-10, rtol=1e-10)
+
+
+# Cp of the nozzle gas: gamma * R / (gamma - 1) with the R of ap_actuator_overset
+CP_OVERSET = 1.4 * 287.87 / 0.4
+
+# The overset conic nozzle, and the same nozzle as a 1-to-1 multiblock mesh
+NOZZLE_OVERSET_GRID = os.path.join(baseDir, "../../input_files/conic_conv_nozzle.cgns")
+NOZZLE_MB_GRID = os.path.join(baseDir, "../../input_files/conic_conv_nozzle_mb.cgns")
+
+# The actuator zone for the overset tests is a thin slab across the whole nozzle,
+# normal to the flow direction (y). On the overset mesh it crosses the band where
+# the nozzle's O-grid and its core block both have compute cells.
+OVERSET_AZ_LOWER = [-0.2, 0.04, -0.2]
+OVERSET_AZ_UPPER = [0.2, 0.06, 0.2]
+
+
+def writeBoxSurface(fileName, lower, upper):
+    """
+    Write the closed surface of the axis-aligned box [lower, upper] as a
+    multiblock plot3d file, one 2x2 block per face, with the normals pointing
+    outward as addActuatorRegion requires.
+    """
+    faces = []
+    for axis in range(3):
+        # e_a x e_b = e_axis, so (a, b) orders the upper face outward and (b, a)
+        # the lower face
+        a, b = (axis + 1) % 3, (axis + 2) % 3
+        for value, (u, v) in ((upper[axis], (a, b)), (lower[axis], (b, a))):
+            face = np.zeros((2, 2, 3))
+            for j in range(2):
+                for i in range(2):
+                    face[j, i, axis] = value
+                    face[j, i, u] = (lower[u], upper[u])[i]
+                    face[j, i, v] = (lower[v], upper[v])[j]
+            faces.append(face)
+
+    with open(fileName, "w") as f:
+        f.write("%d\n" % len(faces))
+        for _ in faces:
+            f.write("2 2 1\n")
+        for face in faces:
+            for dim in range(3):
+                for j in range(2):
+                    for i in range(2):
+                        f.write("%.16g\n" % face[j, i, dim])
+
+
+def energyRise(funcs, prefix=""):
+    """Total enthalpy rise of the nozzle flow from inlet to outlet, in W"""
+    # negate mdot out because of the normal, mdot in is already positive
+    mdot_i = funcs[prefix + "mdot_in"]
+    mdot_o = -funcs[prefix + "mdot_out"]
+
+    ttot_i = funcs[prefix + "mavgttot_in"]
+    ttot_o = funcs[prefix + "mavgttot_out"]
+
+    return CP_OVERSET * (mdot_o * ttot_o - mdot_i * ttot_i)
+
+
+def setupNozzleActuator(solverClass, gridFile, options):
+    """
+    Set up the conic nozzle with the actuator zone of the overset tests. Returns the
+    solver, the aero problem and the temporary directory that holds the actuator
+    surface file.
+    """
+    comm = MPI.COMM_WORLD
+
+    allOptions = copy.copy(adflowDefOpts)
+    allOptions["outputdirectory"] = os.path.join(baseDir, allOptions["outputdirectory"])
+    allOptions.update(
+        {
+            "gridfile": gridFile,
+            # the grid files hold the nozzle flow without the actuator zone
+            "restartfile": gridFile,
+            "writevolumesolution": False,
+            "writesurfacesolution": False,
+            "writetecplotsurfacesolution": False,
+            "equationType": "Euler",
+            "flowtype": "internal",
+            "mgcycle": "sg",
+            "ncycles": 2000,
+            "useanksolver": True,
+            "usenksolver": True,
+            "anksecondordswitchtol": 1e-2,
+            "nkswitchtol": 1e-4,
+            "monitorvariables": ["cpu", "resrho", "resrhoe"],
+            "l2convergence": 1e-13,
+            "adjointl2convergence": 1e-13,
+            "nearwalldist": 0.001,
+            "blocksplitting": True,
+            "zipperSurfaceFamily": "zipper_fam",
+        }
+    )
+    allOptions.update(options)
+
+    CFDSolver = solverClass(options=allOptions)
+
+    CFDSolver.addFamilyGroup("zipper_fam", ["inlet", "outlet", "allWalls"])
+
+    CFDSolver.addFunction("mdot", "inlet", name="mdot_in")
+    CFDSolver.addFunction("mdot", "outlet", name="mdot_out")
+
+    CFDSolver.addFunction("mavgttot", "inlet", name="mavgttot_in")
+    CFDSolver.addFunction("mavgttot", "outlet", name="mavgttot_out")
+
+    # the actuator surface is written by the root proc into a temporary directory
+    tmpDir = None
+    if comm.rank == 0:
+        tmpDir = tempfile.mkdtemp()
+        writeBoxSurface(os.path.join(tmpDir, "az.xyz"), OVERSET_AZ_LOWER, OVERSET_AZ_UPPER)
+    tmpDir = comm.bcast(tmpDir, root=0)
+
+    CFDSolver.addActuatorRegion(
+        os.path.join(tmpDir, "az.xyz"),
+        np.array([0.0, 0.0, 0.0]),
+        np.array([0.0, 1.0, 0.0]),
+        "actuator_region",
+        # we will set these individually in the tests below
+        thrust=0.0,
+        torque=0.0,
+        heat=0.0,
+    )
+    CFDSolver.addFunction("flowpower", "actuator_region", name="flowpower_az")
+
+    # the energy balance as a user function, so that we can get its derivatives
+    def f_my_power(funcs):
+        funcs["my_power"] = energyRise(funcs)
+        return funcs
+
+    CFDSolver.addUserFunction("my_power", ["mdot_in", "mdot_out", "mavgttot_in", "mavgttot_out"], f_my_power)
+
+    ap = copy.deepcopy(ap_actuator_overset)
+    ap.setBCVar("Pressure", 79326.7, "outlet")
+    ap.setBCVar("PressureStagnation", 100000.0, "inlet")
+    ap.setBCVar("TemperatureStagnation", 500.0, "inlet")
+
+    # add thrust and heat as AP DVs
+    ap.setBCVar("Thrust", 0.0, "actuator_region")
+    ap.addDV("Thrust", family="actuator_region", units="N", name="thrust")
+
+    ap.setBCVar("Heat", 0.0, "actuator_region")
+    ap.addDV("Heat", family="actuator_region", units="J/s", name="heat")
+
+    return CFDSolver, ap, tmpDir
+
+
+def removeTmpDir(comm, tmpDir):
+    comm.barrier()
+    if comm.rank == 0:
+        shutil.rmtree(tmpDir)
+
+
+def solveMultiblockNozzle(dvs):
+    """
+    Solve the multiblock nozzle, which has no overlap, with the same actuator zone and
+    design variables, and return the functions
+    """
+    CFDSolver, ap, tmpDir = setupNozzleActuator(ADFLOW, NOZZLE_MB_GRID, {})
+    try:
+        ap.setDesignVars(dvs)
+        CFDSolver(ap)
+
+        funcs = {}
+        CFDSolver.checkSolutionFailure(ap, funcs)
+        if funcs["fail"]:
+            raise RuntimeError("the multiblock nozzle did not converge")
+
+        CFDSolver.evalFunctions(ap, funcs)
+    finally:
+        removeTmpDir(CFDSolver.comm, tmpDir)
+
+    return funcs
+
+
+class ActuatorOversetTests(reg_test_classes.RegTest):
+    """
+    Tests for an actuator zone on an overset mesh. The zone crosses the band where
+    two overset meshes both have compute cells, so the heat and thrust must be
+    spread over that volume counted once for the flow to receive all of them.
+
+    The inlet and outlet mass flows of this nozzle only agree to about 1%, which is
+    too coarse to check the heat with the energy balance alone. Instead, the energy
+    balance and the flow power are compared with the same actuator zone on the
+    multiblock version of the nozzle, which has no overlap.
+    """
+
+    N_PROCS = 2
+    ref_file = "actuator_overset_tests.json"
+
+    def setUp(self):
+        super().setUp()
+        self.CFDSolver, self.ap, self.tmpDir = setupNozzleActuator(ADFLOW, NOZZLE_OVERSET_GRID, {})
+
+    def tearDown(self):
+        removeTmpDir(self.CFDSolver.comm, self.tmpDir)
+        super().tearDown()
+
+    def test_overset_thrust_and_heat(self):
+        """Tests if the flow receives the same heat and power as on the mesh without overlap"""
+
+        dvs = {"thrust": 200.0, "heat": 1e5}
+        # need to set all dvs because training may re-use leftover dvs from a previous test
+        self.ap.setDesignVars(dvs)
+
+        self.CFDSolver(self.ap)
+
+        # check if solution failed
+        self.assert_solution_failure()
+
+        funcs = {}
+        self.CFDSolver.evalFunctions(self.ap, funcs)
+
+        #################
+        # TEST STATE NORM
+        #################
+        utils.assert_states_allclose(self.handler, self.CFDSolver)
+
+        ################
+        # TEST ALL FUNCS
+        ################
+        self.handler.root_print("all functionals")
+        self.handler.root_add_dict("all functionals", funcs, rtol=1e-12, atol=1e-12)
+
+        mbFuncs = solveMultiblockNozzle(dvs)
+
+        # the energy that reaches the flow, which is short by the heat and work of
+        # the overlap if the overlap is counted twice
+        np.testing.assert_allclose(
+            energyRise(funcs, prefix=self.ap.name + "_"), energyRise(mbFuncs, prefix=self.ap.name + "_"), rtol=5e-3
+        )
+
+        # the power integrated over the zone must count the overlap once as well
+        flowpower = self.ap.name + "_flowpower_az"
+        np.testing.assert_allclose(funcs[flowpower], mbFuncs[flowpower], rtol=5e-3)
+
+    def test_overset_adjoint(self):
+        """Tests the adjoint sensitivities of the energy balance and the flow power"""
+
+        az_force = 200.0
+        az_heat = 1e5
+        self.ap.setDesignVars({"thrust": az_force, "heat": az_heat})
+
+        self.CFDSolver(self.ap)
+
+        # check if solution failed
+        self.assert_solution_failure()
+
+        funcs = {}
+        funcsSens = {}
+        self.CFDSolver.evalFunctions(self.ap, funcs, evalFuncs=["my_power", "flowpower_az"])
+        self.CFDSolver.evalFunctionsSens(self.ap, funcsSens, evalFuncs=["my_power", "flowpower_az"])
+
+        # check if adjoint failed
+        self.assert_adjoint_failure()
+
+        my_power_sens = funcsSens[self.ap.name + "_my_power"]
+        flowpower_sens = funcsSens[self.ap.name + "_flowpower_az"]
+
+        # test values with the ref file, the complex step test checks them
+        self.handler.root_print("my_power sens")
+        self.handler.root_add_dict("my_power sens", my_power_sens, rtol=1e-12, atol=1e-12)
+
+        self.handler.root_print("flowpower sens")
+        self.handler.root_add_dict("flowpower sens", flowpower_sens, rtol=1e-12, atol=1e-12)
+
+    def test_overset_partials(self):
+        """Dot product tests for the actuator DVs and the volume coordinates"""
+
+        az_force = 200.0
+        az_heat = 1e5
+        self.ap.setDesignVars({"thrust": az_force, "heat": az_heat})
+
+        self.CFDSolver(self.ap)
+
+        # check if solution failed
+        self.assert_solution_failure()
+
+        dwBar = self.CFDSolver.getStatePerturbation(123)
+
+        ##############
+        # ACTUATOR DVS
+        ##############
+
+        resDot = {}
+        for DV in self.ap.DVs.values():
+            # regular aero DVs do not need the family name, but the BC names do require the fam names
+            xDvDot = {DV.key + "_actuator_region": 1}
+            resDot[DV.key] = self.CFDSolver.computeJacobianVectorProductFwd(xDvDot=xDvDot, residualDeriv=True)
+
+            self.handler.root_print("||dR/d%s||" % DV.key)
+            self.handler.par_add_norm("||dR/d%s||" % DV.key, resDot[DV.key], rtol=1e-12, atol=1e-12)
+
+        xDvBar = self.CFDSolver.computeJacobianVectorProductBwd(resBar=dwBar, xDvDerivAero=True)
+
+        for DV in self.ap.DVs.values():
+            self.handler.root_print("||dR/d%s^T||" % DV.key)
+            self.handler.root_add_val("||dR/d%s^T||" % DV.key, xDvBar[DV.key.lower()], rtol=1e-12, atol=1e-12)
+
+            # this product is already the same on all procs because adflow handles comm for xDvBar
+            first = np.dot(xDvBar[DV.key.lower()], 1.0)
+            # we need to reduce the resDot dot dwBar ourselves
+            second = self.CFDSolver.comm.allreduce(np.dot(resDot[DV.key], dwBar), op=MPI.SUM)
+            np.testing.assert_allclose(first, second, rtol=1e-12)
+
+        ####################
+        # VOLUME COORDINATES
+        ####################
+
+        # the zone volume, and so the source terms, depend on the volume coordinates
+        xVDot = self.CFDSolver.getSpatialPerturbation(314)
+        resDotXv = self.CFDSolver.computeJacobianVectorProductFwd(xVDot=xVDot, residualDeriv=True)
+        xVBar = self.CFDSolver.computeJacobianVectorProductBwd(resBar=dwBar, xVDeriv=True)
+
+        self.handler.root_print("||dR/dXv||")
+        self.handler.par_add_norm("||dR/dXv||", resDotXv, rtol=1e-12, atol=1e-12)
+
+        first = self.CFDSolver.comm.allreduce(np.dot(xVDot, xVBar), op=MPI.SUM)
+        second = self.CFDSolver.comm.allreduce(np.dot(resDotXv, dwBar), op=MPI.SUM)
+        np.testing.assert_allclose(first, second, rtol=1e-10)
+
+
+class ActuatorOversetCmplxTests(reg_test_classes.CmplxRegTest):
+    """
+    Complex step tests for the actuator zone on an overset mesh.
+    """
+
+    N_PROCS = 2
+    ref_file = "actuator_overset_tests.json"
+    h = 1e-40
+
+    def setUp(self):
+        super().setUp()
+        self.CFDSolver, self.ap, self.tmpDir = setupNozzleActuator(
+            ADFLOW_C, NOZZLE_OVERSET_GRID, {"ankswitchtol": 10.0, "ankinnerpreconits": 1}
+        )
+
+    def tearDown(self):
+        removeTmpDir(self.CFDSolver.comm, self.tmpDir)
+        super().tearDown()
+
+    def cmplx_test_overset_adjoint(self):
+        """Compares complex step derivatives with the adjoint values from the real test"""
+
+        # Only the thrust is perturbed, since the complex solve is expensive. Its
+        # derivatives go through both the source terms and the power integral.
+        self.ap.setDesignVars({"thrust": 200.0 + self.h * 1j, "heat": 1e5})
+
+        self.CFDSolver(self.ap)
+
+        # check if solution failed
+        self.assert_solution_failure()
+
+        funcs = {}
+        self.CFDSolver.evalFunctions(self.ap, funcs, evalFuncs=["my_power", "flowpower_az"])
+
+        ##################
+        # TEST DERIVATIVES
+        ##################
+
+        # here we compare the CS derivatives to the adjoint values computed by the real test
+        # we treat the CS value as the truth, so if this test passes,
+        # we assume the adjoint sensitivities are also true
+        for f, ref in [("my_power", "my_power sens"), ("flowpower_az", "flowpower sens")]:
+            sensCS = np.imag(funcs[self.ap.name + "_" + f]) / self.h
+            np.testing.assert_allclose(sensCS, self.handler.db[ref]["thrust"], atol=1e-10, rtol=1e-10)
 
 
 if __name__ == "__main__":
