@@ -472,8 +472,10 @@ branch = myIntStack(myIntPtr)
         dw(i, j, k, irhoe) = dw(i, j, k, irhoe) - ftmp(1)*vx - ftmp(2)*&
 &         vy - ftmp(3)*vz - qtmp
       else
-! add in the local power contribution:
-        plocal = plocal + (vx*ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*redim
+! add in the local power contribution, counting the
+! overlap between overset meshes once:
+        plocal = plocal + actuatorregions(iregion)%volweights(ii)*(vx*&
+&         ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*redim
       end if
     end do
   end subroutine sourceterms_block

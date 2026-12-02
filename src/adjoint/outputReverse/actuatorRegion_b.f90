@@ -26,7 +26,8 @@ contains
       i = actuatorregions(iregion)%cellids(1, iii)
       j = actuatorregions(iregion)%cellids(2, iii)
       k = actuatorregions(iregion)%cellids(3, iii)
-      vold(i, j, k) = vold(i, j, k) + actuatorregionsd(iregion)%vollocal
+      vold(i, j, k) = vold(i, j, k) + actuatorregions(iregion)%&
+&       volweights(iii)*actuatorregionsd(iregion)%vollocal
     end do
   end subroutine computeactuatorregionvolume_b
 
@@ -44,9 +45,10 @@ contains
       i = actuatorregions(iregion)%cellids(1, iii)
       j = actuatorregions(iregion)%cellids(2, iii)
       k = actuatorregions(iregion)%cellids(3, iii)
-! sum the volume of each cell within the region on this proc
+! sum the volume of each cell within the region on this proc,
+! counting the overlap between overset meshes once
       actuatorregions(iregion)%vollocal = actuatorregions(iregion)%&
-&       vollocal + vol(i, j, k)
+&       vollocal + actuatorregions(iregion)%volweights(iii)*vol(i, j, k)
     end do
   end subroutine computeactuatorregionvolume
 ! ----------------------------------------------------------------------

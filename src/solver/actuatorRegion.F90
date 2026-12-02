@@ -24,8 +24,10 @@ contains
             j = actuatorRegions(iRegion)%cellIDs(2, iii)
             k = actuatorRegions(iRegion)%cellIDs(3, iii)
 
-            ! Sum the volume of each cell within the region on this proc
-            actuatorRegions(iRegion)%volLocal = actuatorRegions(iRegion)%volLocal + vol(i, j, k)
+            ! Sum the volume of each cell within the region on this proc,
+            ! counting the overlap between overset meshes once
+            actuatorRegions(iRegion)%volLocal = actuatorRegions(iRegion)%volLocal + &
+                                                actuatorRegions(iRegion)%volWeights(iii) * vol(i, j, k)
         end do
 
     end subroutine computeActuatorRegionVolume
@@ -62,7 +64,7 @@ contains
 
         ! Working variables
         integer(kind=intType) :: i, j, k, nn, iDim, cellID, intInfo(3), sps, level, iii, ierr
-        real(kind=realType) :: dStar, frac, volLocal
+        real(kind=realType) :: dStar, frac, volLocal(2), volGlobal(2)
         type(actuatorRegionType), pointer :: region
         real(kind=realType), dimension(3) :: minX, maxX, v1, v2, v3, xCen, axisVec
         type(adtType) :: ADT
@@ -225,7 +227,16 @@ contains
         region%cellIDs = tmp(:, 1:region%nCellIDs)
         deallocate (tmp)
 
-        ! Now go back and generate the total volume of the the cells we've flagged
+        ! The surface search is done, so release its memory
+        deallocate (stack, norm, frontLeaves, frontLeavesNew, BB)
+        call destroySerialQuad(ADT)
+
+        ! Weight the cells so that the overlap between overset meshes is
+        ! counted once in the region volume
+        call computeActuatorRegionWeights(region)
+
+        ! Now go back and generate the total volume of the the cells we've
+        ! flagged, both weighted and as a plain sum
         volLocal = zero
 
         do nn = 1, nDom
@@ -236,17 +247,21 @@ contains
                 i = region%cellIDs(1, iii)
                 j = region%cellIDs(2, iii)
                 k = region%cellIDs(3, iii)
-                volLocal = volLocal + vol(i, j, k)
+                volLocal(1) = volLocal(1) + region%volWeights(iii) * vol(i, j, k)
+                volLocal(2) = volLocal(2) + vol(i, j, k)
             end do
         end do
 
-        call mpi_allreduce(volLocal, region%volume, 1, adflow_real, &
+        call mpi_allreduce(volLocal, volGlobal, 2, adflow_real, &
                            MPI_SUM, adflow_comm_world, ierr)
         call ECHK(ierr, __FILE__, __LINE__)
+        region%volume = volGlobal(1)
 
-        ! Final memory cleanup
-        deallocate (stack, norm, frontLeaves, frontLeavesNew, BB)
-        call destroySerialQuad(ADT)
+        if (myID == 0 .and. volGlobal(1) < volGlobal(2)) then
+            print "(3a,f6.2,a)", " Actuator region ", trim(region%famName), ": ", &
+                real(100 * (one - volGlobal(1) / volGlobal(2))), &
+                "% of the cell volume is overlap between overset meshes, counted once."
+        end if
     contains
 
         function checkInside()
@@ -281,6 +296,206 @@ contains
             end if
         end function checkInside
     end subroutine addActuatorRegion
+
+    subroutine computeActuatorRegionWeights(region)
+
+        ! Compute the weight of each cell of the region in the integrals
+        ! over the region volume. Two overset meshes can both have compute
+        ! cells in the same place, so the region can contain cells of
+        ! several meshes that cover the same space. All of them apply the
+        ! source terms, since each mesh solves the flow there, but their
+        ! overlap must be counted once in the region volume, otherwise the
+        ! flow receives less than the total thrust and heat. A cell whose
+        ! center lies in region cells of n meshes, itself included, gets the
+        ! weight 1/n. The cells of one mesh (cluster) do not overlap each
+        ! other, so the centers are only searched in the other clusters.
+
+        use constants
+        use communication, only: myID, nProc, adflow_comm_world
+        use blockPointers, only: x, nDom
+        use oversetData, only: nClusters, clusters, cumDomProc
+        use inputOverset, only: oversetProjTol
+        use adtBuild, only: buildSerialHex, destroySerialHex
+        use adtLocalSearch, only: containmentTreeSearchSinglePoint, minDistanceTreeSearchSinglePoint
+        use ADTUtils, only: stack
+        use ADTData
+        use oversetUtilities, only: fracToWeights2
+        use utils, only: setPointers, EChk, mynorm2
+        implicit none
+
+        ! Input/Output
+        type(actuatorRegionType), intent(inout) :: region
+
+        ! Working
+        integer(kind=intType) :: c, nn, iii, i, j, k, kk, m, n, iProc, ierr
+        integer(kind=intType) :: nLocal, nTotal, intInfo(3)
+        integer(kind=intType), dimension(:), allocatable :: nHits, sizesProc, cumSizesProc
+        integer(kind=intType), dimension(:, :), allocatable, target :: hexaConn
+        real(kind=realType), dimension(:, :), allocatable :: localNodes
+        real(kind=realType), dimension(:, :), allocatable, target :: allNodes
+        real(kind=realType) :: xCen(4), uvw(5), dummy(1, 1)
+        logical :: failed
+        type(adtType) :: ADT
+
+        ! ADT Type required data
+        integer(kind=intType), dimension(:), pointer :: BB, frontLeaves, frontLeavesNew
+        type(adtBBoxTargetType), dimension(:), pointer :: BB2
+
+        allocate (region%volWeights(region%nCellIDs))
+        region%volWeights = one
+
+        ! Cells can only overlap if there are several overset meshes
+        if (nClusters <= 1) then
+            return
+        end if
+
+        allocate (nHits(region%nCellIDs), sizesProc(nProc), cumSizesProc(0:nProc))
+        allocate (BB(20), BB2(20), frontLeaves(25), frontLeavesNew(25))
+        nHits = 0
+
+        clusterLoop: do c = 1, nClusters
+
+            ! Count the region cells of this cluster on this proc
+            nLocal = 0
+            do nn = 1, nDom
+                if (clusters(cumDomProc(myID) + nn) == c) then
+                    nLocal = nLocal + region%blkPtr(nn) - region%blkPtr(nn - 1)
+                end if
+            end do
+
+            call mpi_allgather(nLocal, 1, adflow_integer, sizesProc, 1, adflow_integer, &
+                               adflow_comm_world, ierr)
+            call EChk(ierr, __FILE__, __LINE__)
+
+            cumSizesProc(0) = 0
+            do iProc = 1, nProc
+                cumSizesProc(iProc) = cumSizesProc(iProc - 1) + sizesProc(iProc)
+            end do
+            nTotal = cumSizesProc(nProc)
+
+            if (nTotal == 0) then
+                cycle clusterLoop
+            end if
+
+            ! Gather the nodes of the region cells of this cluster from all
+            ! procs, 8 nodes per cell in the ordering of the hexa ADT
+            allocate (localNodes(3, 8 * nLocal), allNodes(3, 8 * nTotal), hexaConn(8, nTotal))
+
+            m = 0
+            do nn = 1, nDom
+                if (clusters(cumDomProc(myID) + nn) == c) then
+                    call setPointers(nn, 1, 1)
+                    do iii = region%blkPtr(nn - 1) + 1, region%blkPtr(nn)
+                        i = region%cellIDs(1, iii)
+                        j = region%cellIDs(2, iii)
+                        k = region%cellIDs(3, iii)
+                        do kk = k - 1, k
+                            localNodes(:, m + 1) = x(i - 1, j - 1, kk, :)
+                            localNodes(:, m + 2) = x(i, j - 1, kk, :)
+                            localNodes(:, m + 3) = x(i, j, kk, :)
+                            localNodes(:, m + 4) = x(i - 1, j, kk, :)
+                            m = m + 4
+                        end do
+                    end do
+                end if
+            end do
+
+            call mpi_allgatherv(localNodes, 24 * nLocal, adflow_real, allNodes, 24 * sizesProc, &
+                                24 * cumSizesProc, adflow_real, adflow_comm_world, ierr)
+            call EChk(ierr, __FILE__, __LINE__)
+
+            do m = 1, nTotal
+                do n = 1, 8
+                    hexaConn(n, m) = 8 * (m - 1) + n
+                end do
+            end do
+
+            call buildSerialHex(nTotal, 8 * nTotal, allNodes, hexaConn, ADT)
+
+            ! Building the tree allocates and releases the stack itself, so
+            ! the stack for the searches is only allocated now
+            allocate (stack(100))
+
+            ! Count the region cells of the other clusters on this proc
+            ! whose centers lie in a region cell of this cluster
+            do nn = 1, nDom
+                if (clusters(cumDomProc(myID) + nn) /= c) then
+                    call setPointers(nn, 1, 1)
+                    do iii = region%blkPtr(nn - 1) + 1, region%blkPtr(nn)
+                        i = region%cellIDs(1, iii)
+                        j = region%cellIDs(2, iii)
+                        k = region%cellIDs(3, iii)
+
+                        ! The same cell center as in addActuatorRegion
+                        xCen(1:3) = eighth * (x(i - 1, j - 1, k - 1, :) + x(i, j - 1, k - 1, :) &
+                                              + x(i - 1, j, k - 1, :) + x(i, j, k - 1, :) &
+                                              + x(i - 1, j - 1, k, :) + x(i, j - 1, k, :) &
+                                              + x(i - 1, j, k, :) + x(i, j, k, :))
+
+                        if (insideRegionCell()) then
+                            nHits(iii) = nHits(iii) + 1
+                        end if
+                    end do
+                end if
+            end do
+
+            deallocate (stack)
+            call destroySerialHex(ADT)
+            deallocate (localNodes, allNodes, hexaConn)
+        end do clusterLoop
+
+        region%volWeights = one / (one + nHits)
+
+        deallocate (nHits, sizesProc, cumSizesProc)
+        deallocate (BB, BB2, frontLeaves, frontLeavesNew)
+
+    contains
+
+        function insideRegionCell()
+
+            ! Check if xCen lies in one of the cells of the ADT, with the
+            ! same safeguards as the overset donor search (fringeSearch)
+
+            implicit none
+            logical :: insideRegionCell
+
+            call containmentTreeSearchSinglePoint(ADT, xCen(1:3), intInfo, uvw, dummy, 0, BB, &
+                                                  frontLeaves, frontLeavesNew, failed)
+
+            if (intInfo(1) >= 0) then
+                if (distanceToElement() > oversetProjTol) then
+                    ! We "found" a point but it is garbage. Do the failsafe search
+                    xCen(4) = large
+                    call minDistanceTreeSearchSinglePoint(ADT, xCen, intInfo, uvw, dummy, 0, BB2, &
+                                                          frontLeaves, frontLeavesNew)
+
+                    ! Since this is the last line of defence, relax the tolerance a bit
+                    if (distanceToElement() > 100 * oversetProjTol) then
+                        intInfo(1) = -1
+                    end if
+                end if
+            end if
+
+            insideRegionCell = (intInfo(1) >= 0)
+        end function insideRegionCell
+
+        function distanceToElement()
+
+            ! Distance from xCen to the point at the parametric coordinates
+            ! uvw in the element intInfo(3)
+
+            implicit none
+            real(kind=realType) :: distanceToElement
+            real(kind=realType) :: weight(8), xCheck(3)
+
+            call fracToWeights2(uvw(1:3), weight)
+            xCheck = zero
+            do n = 1, 8
+                xCheck = xCheck + weight(n) * allNodes(:, hexaConn(n, intInfo(3)))
+            end do
+            distanceToElement = mynorm2(xCheck - xCen(1:3))
+        end function distanceToElement
+    end subroutine computeActuatorRegionWeights
 
     subroutine writeActuatorRegions(fileName)
 

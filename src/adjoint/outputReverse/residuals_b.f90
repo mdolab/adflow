@@ -424,14 +424,15 @@ contains
         ftmpd = ftmpd - dwd(i, j, k, imx:imz)
       else
         ftmpd = 0.0_8
-        tempd1 = redim*plocald
-        redimd = redimd + (vx*ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*plocald
-        vxd = ftmp(1)*tempd1
-        ftmpd(1) = ftmpd(1) + vx*tempd1
-        vyd = ftmp(2)*tempd1
-        ftmpd(2) = ftmpd(2) + vy*tempd1
-        vzd = ftmp(3)*tempd1
-        ftmpd(3) = ftmpd(3) + vz*tempd1
+        tempd1 = actuatorregions(iregion)%volweights(ii)*plocald
+        tempd2 = redim*tempd1
+        redimd = redimd + (vx*ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*tempd1
+        vxd = ftmp(1)*tempd2
+        ftmpd(1) = ftmpd(1) + vx*tempd2
+        vyd = ftmp(2)*tempd2
+        ftmpd(2) = ftmpd(2) + vy*tempd2
+        vzd = ftmp(3)*tempd2
+        ftmpd(3) = ftmpd(3) + vz*tempd2
         qtmpd = 0.0_8
       end if
       vold(i, j, k) = vold(i, j, k) + q_fact*qtmpd + sum(f_fact*ftmpd)
@@ -523,8 +524,10 @@ contains
         dw(i, j, k, irhoe) = dw(i, j, k, irhoe) - ftmp(1)*vx - ftmp(2)*&
 &         vy - ftmp(3)*vz - qtmp
       else
-! add in the local power contribution:
-        plocal = plocal + (vx*ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*redim
+! add in the local power contribution, counting the
+! overlap between overset meshes once:
+        plocal = plocal + actuatorregions(iregion)%volweights(ii)*(vx*&
+&         ftmp(1)+vy*ftmp(2)+vz*ftmp(3))*redim
       end if
     end do
   end subroutine sourceterms_block

@@ -417,8 +417,10 @@ contains
                 dw(i, j, k, iRhoE) = dw(i, j, k, iRhoE) - &
                                      Ftmp(1) * Vx - Ftmp(2) * Vy - Ftmp(3) * Vz - Qtmp
             else
-                ! Add in the local power contribution:
-                pLocal = pLocal + (Vx * Ftmp(1) + Vy * FTmp(2) + Vz * Ftmp(3)) * reDim
+                ! Add in the local power contribution, counting the
+                ! overlap between overset meshes once:
+                pLocal = pLocal + actuatorRegions(iRegion)%volWeights(ii) * &
+                         (Vx * Ftmp(1) + Vy * FTmp(2) + Vz * Ftmp(3)) * reDim
             end if
         end do
 
