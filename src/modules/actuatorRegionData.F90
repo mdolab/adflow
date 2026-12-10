@@ -11,6 +11,12 @@ module actuatorRegionData
         ! The total number of cells included this proc has
         integer(kind=intType) :: nCellIDs
 
+        ! The weight of each of these cells in the integrals over the
+        ! region volume. Where the cells of n overset meshes overlap, each
+        ! of them has weight 1/n, so that the overlap is counted once.
+        ! The weight is one everywhere else.
+        real(kind=realType), dimension(:), allocatable :: volWeights
+
         ! the force vector to be applied on this region
         ! this is equal to torque * axisVec
         real(kind=realType) :: force(3)
@@ -24,7 +30,7 @@ module actuatorRegionData
         real(kind=realType) :: heat
 
         ! Volume is the total integrated volume of all cells (on all
-        ! procs) included in this region
+        ! procs) included in this region, weighted with volWeights
         real(kind=realType) :: volume
         real(kind=realType) :: volLocal
 

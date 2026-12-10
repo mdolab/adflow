@@ -856,6 +856,20 @@ class ADFLOW(AeroSolver):
         still use the cells that were inside the surface with the baseline
         design.
 
+        The thrust and heat are spread over the marked cells in proportion to
+        their volume. On overset meshes, only compute cells are marked, but
+        two meshes can both have compute cells in the same place. The source
+        terms are applied in the cells of both meshes there, since each mesh
+        solves the flow there, but that overlapping volume is counted only
+        once in the volume the thrust and heat are divided by, so the flow
+        receives the total thrust and heat. The flow power integrated over
+        the zone counts the overlap once as well. Like the marked cells, the
+        overlap is determined once, with the original mesh coordinates. With
+        oversetUpdateMode="full", the marked cells are not updated when the
+        overset connectivity is recomputed, so cells that later become
+        blanked or fringe cells still take their share of the thrust and heat,
+        which the flow then does not receive.
+
         axis1 and axis2 define the vector that we use to determine the
         direction of the thrust addition. Internally, we compute a
         vector by $axisVec = axis2-axis1$ and then we normalize this
