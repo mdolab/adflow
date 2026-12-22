@@ -353,7 +353,12 @@ class TestCmplxStep(reg_test_classes.CmplxRegTest):
             rtol = 1e-8
         atol = 5e-10
 
-        for dv in ["alpha", "mach"]:  # defaultAeroDVs:
+        aeroDVs = ["alpha", "mach"]
+        if self.name != "Rotating_wing":
+            # The T derivative of the rotating wing does not match complex step yet
+            aeroDVs += ["P", "T"]
+
+        for dv in aeroDVs:
             funcsSens = defaultdict(lambda: {})
             setattr(self.ap, dv, getattr(self.ap, dv) + self.h * 1j)
 
