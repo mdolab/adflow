@@ -2,8 +2,8 @@
     "Adjoint States": 0.0,
     "Eval Functions Sens:": {
         "mdo_tutorial_cavitation": {
-            "P_mdo_tutorial": -3.3530531445605923e-10,
-            "T_mdo_tutorial": -1.5661371721841987e-10,
+            "P_mdo_tutorial": 1.10182825252655e-09,
+            "T_mdo_tutorial": -1.3080511980657187e-07,
             "alpha_mdo_tutorial": 0.00020391169658978066,
             "beta_mdo_tutorial": -5.818600496545526e-05,
             "mach_mdo_tutorial": 0.0034357982213693173,
@@ -113,8 +113,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_cd": {
-            "P_mdo_tutorial": 1.0694351200011907e-08,
-            "T_mdo_tutorial": 5.986350693565724e-08,
+            "P_mdo_tutorial": -3.694904720237897e-08,
+            "T_mdo_tutorial": 4.391081543516953e-06,
             "alpha_mdo_tutorial": 0.0055301343232634515,
             "beta_mdo_tutorial": -0.0009758199890079433,
             "mach_mdo_tutorial": 0.10431676930901967,
@@ -224,8 +224,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_cl": {
-            "P_mdo_tutorial": -2.4705537571132656e-07,
-            "T_mdo_tutorial": -7.688064050649704e-08,
+            "P_mdo_tutorial": 8.089626908222458e-07,
+            "T_mdo_tutorial": -9.607852305266131e-05,
             "alpha_mdo_tutorial": 0.12103807421258904,
             "beta_mdo_tutorial": -0.006821721129389777,
             "mach_mdo_tutorial": 0.6312446609584861,
@@ -335,8 +335,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_cmz": {
-            "P_mdo_tutorial": -4.0397173493960436e-07,
-            "T_mdo_tutorial": -1.4174135620114358e-07,
+            "P_mdo_tutorial": 1.3230235561099438e-06,
+            "T_mdo_tutorial": -0.00015714131326981403,
             "alpha_mdo_tutorial": 0.1614651179601837,
             "beta_mdo_tutorial": -0.011964940303271259,
             "mach_mdo_tutorial": 1.1829459390764325,
@@ -446,8 +446,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_colx": {
-            "P_mdo_tutorial": -1.8758252450175123e-07,
-            "T_mdo_tutorial": -1.9458965912756113e-07,
+            "P_mdo_tutorial": 6.165852474655235e-07,
+            "T_mdo_tutorial": -7.330075074706776e-05,
             "alpha_mdo_tutorial": -0.18772428102320132,
             "beta_mdo_tutorial": -0.01045565844805873,
             "mach_mdo_tutorial": 1.586845702648605,
@@ -557,8 +557,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_coly": {
-            "P_mdo_tutorial": 9.923552243419114e-08,
-            "T_mdo_tutorial": 1.9288978413658712e-08,
+            "P_mdo_tutorial": -3.245285157798326e-07,
+            "T_mdo_tutorial": 3.854329245242198e-05,
             "alpha_mdo_tutorial": -0.056880981623591356,
             "beta_mdo_tutorial": -0.01708375798213897,
             "mach_mdo_tutorial": 0.265960810859847,
@@ -668,8 +668,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_colz": {
-            "P_mdo_tutorial": -1.2203821189475634e-07,
-            "T_mdo_tutorial": -3.8834255211663595e-07,
+            "P_mdo_tutorial": 4.1351070588181066e-07,
+            "T_mdo_tutorial": -4.907460780454835e-05,
             "alpha_mdo_tutorial": -0.01972571285187684,
             "beta_mdo_tutorial": -0.006170568379731524,
             "mach_mdo_tutorial": 0.8054212750440309,
@@ -779,8 +779,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_drag": {
-            "P_mdo_tutorial": 0.4791051354319393,
-            "T_mdo_tutorial": 0.024405154507524868,
+            "P_mdo_tutorial": 0.45968187477125216,
+            "T_mdo_tutorial": 1.7901561236609518,
             "alpha_mdo_tutorial": 2254.5251609080437,
             "beta_mdo_tutorial": -397.822293118759,
             "mach_mdo_tutorial": 66265.12362863711,
@@ -890,8 +890,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_fx": {
-            "P_mdo_tutorial": 0.20247478149357376,
-            "T_mdo_tutorial": 0.02537761002054975,
+            "P_mdo_tutorial": 0.1695382252842508,
+            "T_mdo_tutorial": 3.0196099926865223,
             "alpha_mdo_tutorial": -2406.9241397644805,
             "beta_mdo_tutorial": -252.35935929426688,
             "mach_mdo_tutorial": 44171.117055240626,
@@ -1001,8 +1001,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_lift": {
-            "P_mdo_tutorial": 8.799339862754811,
-            "T_mdo_tutorial": -0.03134269952158064,
+            "P_mdo_tutorial": 9.229857308119223,
+            "T_mdo_tutorial": -39.16929227810931,
             "alpha_mdo_tutorial": 49344.80209498829,
             "beta_mdo_tutorial": -2781.079270029648,
             "mach_mdo_tutorial": 702348.7932957963,
@@ -1112,8 +1112,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_mz": {
-            "P_mdo_tutorial": 43.984263970859296,
-            "T_mdo_tutorial": -0.18780162731214034,
+            "P_mdo_tutorial": 46.2724636516882,
+            "T_mdo_tutorial": -208.20595442997023,
             "alpha_mdo_tutorial": 213934.82269252505,
             "beta_mdo_tutorial": -15853.067304222339,
             "mach_mdo_tutorial": 3793331.5694779614,

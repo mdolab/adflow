@@ -4173,6 +4173,17 @@ class ADFLOW(AeroSolver):
                     + dIda[self.possibleAeroDVs["mach"]]
                 )
 
+            elif key in ["p", "t"]:
+                # P, T, rho and mach are linked in the AeroProblem, but
+                # ADflow treats them as independent inputs. The density
+                # follows from the equation of state, and the Mach number
+                # changes with T if the problem is defined with V.
+                self.curAP.evalFunctionsSens(tmp, ["P", "T", "rho", "mach"])
+
+                funcsSens[dvName] = 0.0
+                for var in ["P", "T", "rho", "mach"]:
+                    funcsSens[dvName] += tmp[self.curAP[var]][dvName] * dIda[self.possibleAeroDVs[var.lower()]]
+
             elif key in self.possibleAeroDVs:
                 funcsSens[dvName] = dIda[self.possibleAeroDVs[key]]
                 # Convert angle derivatives from 1/rad to 1/deg

@@ -2,7 +2,7 @@
     "Adjoint States": 0.0,
     "Eval Functions Sens:": {
         "mdo_tutorial_fy": {
-            "T_mdo_tutorial": 0.0009508864923091359,
+            "T_mdo_tutorial": 11.387288364446231,
             "alpha_mdo_tutorial": 1872.2473522091905,
             "beta_mdo_tutorial": -31.925532508564647,
             "mach_mdo_tutorial": 69372.31990569993,
@@ -112,7 +112,7 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_my": {
-            "T_mdo_tutorial": 0.032972500430170415,
+            "T_mdo_tutorial": 57.02160825675692,
             "alpha_mdo_tutorial": -272.35469281551883,
             "beta_mdo_tutorial": 476.94766836303774,
             "mach_mdo_tutorial": 157370.49342658283,

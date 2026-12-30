@@ -2,8 +2,8 @@
     "Adjoint States": 0.0,
     "Eval Functions Sens:": {
         "mdo_tutorial_cd": {
-            "P_mdo_tutorial": 1.5227077123299861e-05,
-            "T_mdo_tutorial": 4.1504614415460717e-20,
+            "P_mdo_tutorial": -5.705921374665232e-05,
+            "T_mdo_tutorial": 3.3782097387630535e-05,
             "alpha_mdo_tutorial": 0.00220846247694222,
             "beta_mdo_tutorial": -0.00012698819846494963,
             "mach_mdo_tutorial": -0.02229883586686153,
@@ -113,8 +113,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_cl": {
-            "P_mdo_tutorial": -7.579036380078556e-05,
-            "T_mdo_tutorial": -7.115076756936123e-20,
+            "P_mdo_tutorial": 0.00028483634644036924,
+            "T_mdo_tutorial": -0.00016853439980569186,
             "alpha_mdo_tutorial": 0.08095650257373882,
             "beta_mdo_tutorial": -0.000796248294700613,
             "mach_mdo_tutorial": 0.03516550935033169,
@@ -224,8 +224,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_cmz": {
-            "P_mdo_tutorial": -0.00011918237483305675,
-            "T_mdo_tutorial": -5.658180087658726e-19,
+            "P_mdo_tutorial": 0.0004479100274129078,
+            "T_mdo_tutorial": -0.00026502356850656005,
             "alpha_mdo_tutorial": 0.10360153176337146,
             "beta_mdo_tutorial": -0.0011742336231310036,
             "mach_mdo_tutorial": 0.05794732039574613,
@@ -335,8 +335,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_drag": {
-            "P_mdo_tutorial": 0.24334364444702494,
-            "T_mdo_tutorial": 8.326672684688674e-17,
+            "P_mdo_tutorial": 0.164489240472865,
+            "T_mdo_tutorial": 0.03685162321151417,
             "alpha_mdo_tutorial": 2.4091288987533894,
             "beta_mdo_tutorial": -0.1385266636479692,
             "mach_mdo_tutorial": 99.92471853086194,
@@ -446,8 +446,8 @@
             "zRef_mdo_tutorial": 0.0
         },
         "mdo_tutorial_lift": {
-            "P_mdo_tutorial": 1.808023089224335,
-            "T_mdo_tutorial": -6.591949208711867e-17,
+            "P_mdo_tutorial": 2.201417243924774,
+            "T_mdo_tutorial": -0.18384785670803705,
             "alpha_mdo_tutorial": 88.3124127888452,
             "beta_mdo_tutorial": -0.868597405377808,
             "mach_mdo_tutorial": 1074.4643107595477,
